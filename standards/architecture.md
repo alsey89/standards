@@ -5,7 +5,7 @@ one deploy, one domain — serving three surfaces**: the SPA, the Worker (the
 JSON API), and the site. The three share a typed product config, one set of
 design tokens, and an internal app contract.
 
-**Standard version: 2.7** — changelog in [CHANGELOG.md](../CHANGELOG.md).
+**Standard version: 2.8** — changelog in [CHANGELOG.md](../CHANGELOG.md).
 
 This document is **normative**: it fixes the stack, the top-level layout, how
 the three surfaces share code, and how one Worker serves and builds them.
@@ -272,13 +272,16 @@ route-table test walks it, §11), and re-exports Durable Object classes.
   call site is a filter that gets forgotten once; closed over at construction,
   the wrongly-scoped query has nowhere to be written.
 - **Scoped accessors are constructed only in `src/worker/middleware/scope.ts`,
-  from the resolved `Principal`.** The D1 binding (`env.DB`, `.prepare(`,
+  from the resolved `Principal`** — or, for a public family addressed by a
+  tenant's public identifier, from that identifier, and then only as the
+  narrowed public method set. The D1 binding (`env.DB`, `.prepare(`,
   `drizzle(`) is touched in exactly three places — `src/worker/index.ts`,
   `src/worker/middleware/scope.ts`, and under `src/worker/db/` — and
   `scripts/check-boundaries.mjs` enforces exactly that allowlist — the first
   row of the boundary table (§13) — in `npm run check` (§8). Each route
   family is injected with the scope it
-  is entitled to (`global` / `forTenant` / `forTenantAsStaff`); cross-tenant
+  is entitled to (`global` / `forTenant` / `forTenantAsStaff`, or a public
+  family's `forTenant(…).public`); cross-tenant
   access goes only through the distinctly-named `forTenantAsStaff()`, and
   those three names never change whatever the product calls its tenant
   ([ops §5](ops.md)). — *Why:* one construction site is what lets the tenant
@@ -645,7 +648,11 @@ The rules live in [ops §2–§5](ops.md): principals and route guards, D1-row s
 their cookie, password hashing and OAuth, and the tenancy accessors. Two
 invariants are structural and belong here: **the tenant key comes from a
 verified credential** — the session for app routes, the verified
-signature/token for webhooks — **never from client input**, and it enters
+signature/token for webhooks — **never from client input**, with one narrow
+exception: a public route family addressed by a tenant's public identifier
+(a booking page's slug) resolves the tenant from it and gets only the
+narrowed `forTenant(…).public` method set, what an anonymous visitor may do
+([ops §5](ops.md)). The key enters
 queries only through the `db/` scoped accessor constructed in
 `src/worker/middleware/scope.ts` (§4). Cross-tenant access goes only through
 `forTenantAsStaff()`; the wiring is
@@ -830,8 +837,9 @@ deliberately.
 
 **Reference implementations.** `anysign` is the Vue reference and `tabler` is the
 React reference. Read them as working examples of this standard, not as the
-standard: **both carry recorded deviations from 2.0, and that is the expected
-state** — 2.0 is the target for new work, nothing in it is retroactive, and a
+standard: **either may carry recorded deviations from the current version, and
+that is the expected state** — the current version is the target for new work,
+nothing in a version is retroactive unless its changelog entry says so, and a
 repo conforms by recording its gaps (§15), not by being rewritten. Where a repo
 and this document disagree, the repo's own conformance record (its README, or a
 `docs/architecture-conformance.md`) says whether the deviation is deliberate.

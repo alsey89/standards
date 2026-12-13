@@ -60,6 +60,48 @@ Two companion factories:
   distinct name means `grep forTenantAsStaff` lists every cross-tenant access
   path in the product — exactly the list you want auditable.
 
+### The public member (`forTenant(db, tenantId).public`)
+
+A guest-facing product has routes with no principal that still read and write
+one tenant's rows: a booking page at `/r/:slug`, a waitlist, a queue, an
+embedded booking widget. They get a narrowed method set that `forTenant`
+itself returns, not a fourth factory and not `global()`:
+
+```ts
+// src/worker/db/scope.ts
+export function forTenant(db: Db, tenantId: string) {
+  return {
+    listReservations: (day: string) => …,   // staff: every guest's name and phone
+    cancelReservation: (id: string) => …,
+    // What an anonymous visitor may do to this one tenant, and nothing more.
+    // This object is the audit list for anonymous tenant writes.
+    public: {
+      availability: (day: string) =>
+        db.select({ startsAt: slots.startsAt, open: slots.open }).from(slots)
+          .where(and(eq(slots.tenantId, tenantId), eq(slots.day, day), notDeleted(slots))),
+      createBooking: (input: GuestBooking) =>
+        db.insert(reservations).values({ ...input, id: crypto.randomUUID(), tenantId }),
+      joinWaitlist: (input: GuestWaitlistEntry) =>
+        db.insert(waitlist).values({ ...input, id: crypto.randomUUID(), tenantId }),
+    },
+  };
+}
+export type TenantRepo = ReturnType<typeof forTenant>;
+export type PublicTenantRepo = TenantRepo["public"];
+```
+
+The tenant id is closed over exactly as in the full set, and written after the
+spread so no input can override it. `public` is its own object with no reference back to
+the full repo, so a route holding it cannot reach `cancelReservation` even with
+a cast — which a `Pick<TenantRepo, …>` type, hiding methods that are still
+there at runtime, would not promise. Reads return only what a visitor may see:
+open slots, not other guests' names.
+
+The slug is a **public address, not a credential**. It is printed on flyers and
+pasted into other sites, so it grants what any visitor on the internet may do
+and nothing more; every write in `public` is an unauthenticated write, behind a
+rate limit and, where it sends email, Turnstile ([ops §7](../standards/ops.md)).
+
 ## Construction site: scope middleware (`src/worker/middleware/scope.ts`)
 
 Accessors are constructed **once per request, in
@@ -70,8 +112,9 @@ runs ([ops §2](../standards/ops.md)) — never a raw credential.
 
 Resolution and the guards themselves live in a sibling file,
 `src/worker/middleware/principal.ts` ([ops §2](../standards/ops.md)); `scope.ts`
-does nothing but turn an already-verified principal into the scope its route
-family is entitled to. It is one of exactly three places allowed to touch the
+does nothing but turn an already-verified principal — or, for a public
+tenant-addressed family, a tenant's public identifier — into the scope its
+route family is entitled to. It is one of exactly three places allowed to touch the
 D1 binding at all — the others being `src/worker/index.ts`, which needs it for
 `scheduled()`, and `src/worker/db/` itself.
 
@@ -79,6 +122,7 @@ D1 binding at all — the others being `src/worker/index.ts`, which needs it for
 // src/worker/middleware/scope.ts — the sole scoped-accessor construction site
 import { client } from "../db/client";   // wraps env.DB in the drizzle client
 type Authed = { Bindings: Env; Variables: { principal: Principal; repo: TenantRepo } };
+type PubTenant = { Bindings: Env; Variables: { repo: PublicTenantRepo } };
 
 // mounted after resolvePrincipal + requireAuth from middleware/principal.ts
 export const tenantScope = createMiddleware<Authed>(async (c, next) => {
@@ -89,6 +133,15 @@ export const tenantScope = createMiddleware<Authed>(async (c, next) => {
 
 export const publicScope = createMiddleware<Pub>(async (c, next) => {
   c.set("repo", global(client(c.env.DB)));     // unscoped, deliberately
+  await next();
+});
+
+// public, tenant-addressed families only: the slug is an address, not a credential
+export const publicTenantScope = createMiddleware<PubTenant>(async (c, next) => {
+  const db = client(c.env.DB);
+  const tenant = await global(db).findTenantBySlug(c.req.param("slug"));
+  if (!tenant) throw new ApiError("NOT_FOUND");
+  c.set("repo", forTenant(db, tenant.id).public);   // PublicTenantRepo, never TenantRepo
   await next();
 });
 
@@ -113,7 +166,8 @@ admin.get("/invoices", async (c) => {
 
 Because the accessor lives in the context *type*, a route family without a
 scope middleware has no `repo` at all — a public route reaching for
-tenant-scoped methods is a compile error, not a code-review catch.
+tenant-scoped methods is a compile error, not a code-review catch, and so is a
+tenant-addressed route reaching past `public`.
 
 ## The scope taxonomy
 
@@ -122,7 +176,8 @@ Not every family resolves a tenant — that's the taxonomy, not a workaround:
 
 | Route family | Middleware | Scope injected |
 |---|---|---|
-| sign-in / sign-up / reset | `publicScope` | `global` — pre-tenant by nature; sign-in *mints* the credential and resolves the tenant into the session |
+| sign-in / reset / sign-up where it exists | `publicScope` | `global` — pre-tenant by nature; sign-in *mints* the credential and resolves the tenant into the session |
+| public, tenant-addressed (booking page, waitlist, queue, embed) | `allowPublic` + `publicTenantScope` | `forTenant(…).public` — tenant resolved from the slug through `global()`; only what an anonymous visitor may do |
 | authenticated app | `requireAuth` + `tenantScope` | `forTenant` — tenant id from the session |
 | webhooks / integrations | per-integration verify + `tenantScope` | `forTenant` — tenant id resolved from the verified signature/token |
 | system admin | `requireRank(...)` + `staffScope` | `forTenantAsStaff` — verified staff principal picks the workspace |
@@ -140,6 +195,10 @@ Notes per family:
 - **Webhooks** have no cookie; they verify the signature, map the verified
   token to a tenant, then construct `forTenant` — same invariant, different
   credential.
+- **Public, tenant-addressed** families have no principal; the slug in the
+  path *addresses* the tenant without authorizing anything, and the `public`
+  member is the whole of what it reaches. A route there that needs more than
+  `public` offers is a route that needs a principal.
 - **Cron** has no request context; `forTenant` is a plain function, so the
   scheduled handler constructs one per tenant as it iterates.
 
@@ -159,4 +218,11 @@ From [architecture §13](../standards/architecture.md) and
 - **Review fact (not mechanizable):** the scope middleware constructs its
   accessor from the resolved `Principal` verified upstream
   ([ops §2](../standards/ops.md)). A route that passes any client-supplied id
-  into `forTenant()` defeats the chokepoint.
+  into `forTenant()` defeats the chokepoint. The one id that comes from the
+  request is a tenant-addressed family's public identifier, resolved through
+  `global()` inside `publicTenantScope`, and it yields only `.public`.
+- **Review fact (not mechanizable):** the `public` member of `forTenant` is the
+  complete list of what an anonymous visitor can do to a tenant, writes
+  included — audit it as you audit `forTenantAsStaff`. Each method is something
+  anyone on the internet may do, each read returns only what a visitor may see,
+  and each write sits behind a rate limit ([ops §7](../standards/ops.md)).

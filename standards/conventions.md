@@ -45,7 +45,7 @@ exists to prevent.
 export const APP_BASE = "/app";
 
 export const APP_PATHS = {
-  // auth — see §3 for the full table
+  // auth — the flows this product has; §3 fixes each one's path
   signIn: "/app/auth/sign-in",
   signUp: "/app/auth/sign-up",
   forgotPassword: "/app/auth/forgot-password",
@@ -145,6 +145,18 @@ this rule forecloses.
 across the repo, the design tokens, and this document turns up everything;
 three spellings for the same concept is how a rename job turns into an
 afternoon.
+
+**The tables below fix the path and the word for each auth flow a product has; they
+are not a list of flows every product builds.** Sign-in, sign-out and the session read
+always exist, and any product with passwords has forgot and reset password
+([ops §4](ops.md)). Sign-up, verify-email, accept-invite and OAuth exist only where the
+product has the flow behind them. An invite-only product has accept-invite and no
+sign-up, verify-email or OAuth routes, because accepting an invite already proves the
+email it was sent to. A flow added later takes its path from the table, not a new one.
+— *Why:* the rule `config/` follows ([architecture §5](architecture.md)): nothing
+exists until it has a real consumer. A sign-up page built to fill a row of a path
+table brings its endpoint, its email and its rate limit with it, all for onboarding
+the product does not offer, and a path nobody reaches is a path nobody tests.
 
 | Page | Path |
 |---|---|

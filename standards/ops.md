@@ -28,8 +28,9 @@ This document fixes:
 
 **Left to the product, stated once so nothing invents a rule for it:** the
 role/permission model (rank enum, capability strings, bitflags — pick one), the tenant
-noun (`org_id`, `temple_id`, `company_id` — §5), and which OAuth providers beyond Google
-it needs (§4).
+noun (`org_id`, `temple_id`, `company_id` — §5), which ways in it offers beyond sign-in —
+sign-up, invitations, OAuth ([conventions §3](conventions.md)) — and which OAuth
+providers beyond Google it needs (§4).
 
 ## 2. Principals
 
@@ -324,6 +325,12 @@ a PIN's small keyspace makes brute force cheap enough to need lockout; the same 
 on a real password becomes an attacker's tool for locking a victim out of their own
 account.
 
+**Every product with passwords has self-serve password reset**, invite-only products
+included: forgot and reset password ([conventions §3](conventions.md)), behind `RL_RESET`
+and Turnstile (§7). — *Why:* sign-up and OAuth are ways in a product may not offer, but a
+forgotten password happens in every product that has one. Without reset, recovery is a
+support request and an administrator choosing someone else's password.
+
 **A password-reset request always returns 200**, whether or not the email exists. —
 *Why:* the same enumeration reasoning as sign-in, on the one other endpoint that takes a
 bare email.
@@ -353,10 +360,13 @@ laptop, so a Free-plan product measures it on a deployed Worker before relying o
 
 ### 4.1 OAuth
 
-- **Google is the baseline provider; LINE is added where the market needs it** (e.g. a
-  Taiwan-market consumer product) — neither requires the other. — *Why:* one baseline
-  provider means every product's OAuth wiring is the same code path to review, and a
-  second is a market decision, not an architectural one.
+- **OAuth is optional. A product that offers it starts with Google as the baseline
+  provider; LINE is added where the market needs it** (e.g. a Taiwan-market consumer
+  product) — neither requires the other. An invite-only product has no OAuth at all
+  ([conventions §3](conventions.md)). — *Why:* one baseline provider means every
+  product's OAuth wiring is the same code path to review, and a second is a market
+  decision, not an architectural one. Whether to offer it at all is a decision about who
+  may create an account, which is the product's.
 - **`state` is carried in a cookie with a 10-minute lifetime**, checked on callback
   first. — *Why:* it's the redirect flow's CSRF defense; a state cookie that outlives
   the flow it protects is a replay window.
@@ -424,9 +434,30 @@ notice the absence of.
 
 **Scoped accessors are constructed only in `src/worker/middleware/scope.ts`, from the
 resolved `Principal` (§2)** — never from a client-supplied id, and never in a route or a
-service. — *Why:* one construction site is the whole isolation guarantee: below it the
+service. The one exception is the next rule, and it is exactly as wide as stated there:
+a family composing `allowPublic`, a tenant's public identifier, and the `public` method
+set. — *Why:* one construction site is the whole isolation guarantee: below it the
 tenant key is closed over and cannot be passed, so the classic
 filter-by-client-supplied-workspace-id bug has nowhere to be written.
+
+**A public route family addressed by a tenant's public identifier gets
+`forTenant(db, tenantId).public`, never the full `forTenant` surface.** The family
+composes `allowPublic` (§2) and names the tenant by a public identifier in its path — a
+booking page's slug. `middleware/scope.ts` resolves the identifier through `global()`
+(`findTenantBySlug`, in `db/global.ts`), answers `NOT_FOUND` when nothing matches, and
+hands the route only the `public` member: the operations an anonymous visitor performs on
+that one tenant, such as reading availability, creating a booking or joining a waitlist.
+`public` is a member of what `forTenant` returns, not a fourth factory, and it holds no
+reference back to the full repo. **The identifier is a public address, not a
+credential:** anyone can learn it, so it grants what an anonymous visitor may do and
+nothing a principal could. Each write in the set is an unauthenticated write, under §7's
+rate limit and Turnstile rules. — *Why:* a guest-facing product has public routes that
+read and write one tenant's rows with no principal. Without this rule the only
+conforming home for them is `global()`, which removes tenant isolation from exactly the
+routes most exposed to the internet. Narrowed, the tenant id stays closed over and the
+three factory names stand, and the `public` member is the complete list of what the
+internet can do to a tenant: review it as the audit list for anonymous tenant writes,
+as `grep forTenantAsStaff` is the list for cross-tenant access.
 
 Full wiring, the scope taxonomy per route family, and the review checklist: [tenant
 scoping guide](../guides/tenant-scoping.md), which this document agrees with.
@@ -451,8 +482,8 @@ places are a fact a script can hold, and anything else touching the binding is a
 that escaped the chokepoint.
 
 **Every `baseFields` table carries `deleted_at`; a row is soft-deleted, never
-hard-deleted, and every read composes a `notDeleted` helper alongside the tenant
-filter:**
+hard-deleted (a sandbox tenant's wipe, below, is the one exception), and every read
+composes a `notDeleted` helper alongside the tenant filter:**
 
 ```ts
 // src/worker/db/scope.ts
@@ -462,6 +493,36 @@ export const notDeleted = (table: { deletedAt: unknown }) => isNull(table.delete
 
 — *Why:* recovery and audit trails depend on the row surviving; a hard `DELETE` cannot
 be undone by a support request.
+
+**A sandbox tenant's rows may be hard-deleted and regenerated as a whole; a real
+tenant's rows never are.** A sandbox is a tenant whose own row says so: a `sandbox`
+column set when the tenant is created and never updated in either direction, so no
+accessor method writes it after the insert. The hard delete lives in `db/scope.ts`, as a
+`forTenant` method that reads the mark first and throws, deleting nothing, when the
+tenant is real; a worker test calls it against a real tenant and asserts that it throws
+and that every row survives. Ordinary deletes inside a sandbox stay soft — the exception
+is the bulk wipe, nothing else:
+
+```ts
+// src/worker/db/scope.ts — inside forTenant(db, tenantId)
+purgeSandbox: async () => {
+  const t = await db.select({ sandbox: tenants.sandbox }).from(tenants)
+    .where(eq(tenants.id, tenantId)).get();
+  if (!t?.sandbox) throw new Error("purgeSandbox: not a sandbox tenant"); // fails closed
+  await db.batch([
+    db.delete(widgets).where(eq(widgets.tenantId, tenantId)),
+    // …one statement per table the wipe covers
+  ]);
+},
+```
+
+— *Why:* a product repo's sales demos are sandbox tenants: each restages its whole
+timeline daily, wipes it on reset and is purged when the demo expires, hundreds of rows
+per demo per day. Soft-deleted, that grows D1 without bound and leaves tombstones in
+every read, while the rule's reason — recovery and audit through a support request —
+does not apply to data generated to be thrown away. A mark fixed at creation is what
+makes the check safe: one that could be set later is one bug away from a real tenant
+becoming purgeable.
 
 **Platform-level system-admin access is an email allowlist, `SYSTEM_ADMIN_EMAILS`, never
 a rung inside the product's own role model.** — *Why:* a role rung requires every
@@ -484,7 +545,7 @@ export function assertSecrets(env: Env) {
   if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
     throw new Error("SESSION_SECRET must be at least 32 characters");
   }
-  if (!env.OAUTH_GOOGLE_CLIENT_SECRET) {
+  if (!env.OAUTH_GOOGLE_CLIENT_SECRET) {   // a product that offers Google sign-in (§4.1)
     throw new Error("OAUTH_GOOGLE_CLIENT_SECRET is required");
   }
   // one assertion per secret the product requires
@@ -509,11 +570,12 @@ are written before the first local run rather than after the first mistake.
 ## 7. Rate limiting
 
 **Every unauthenticated write that can be scripted gets a Workers ratelimit binding,
-named `RL_<PURPOSE>`.** Minimum set: `RL_SIGNIN`, `RL_SIGNUP`, and `RL_RESET`, each
-keyed by IP; `RL_API` keyed by the resolved principal. — *Why:* IP-keyed limits stop
+named `RL_<PURPOSE>`.** Minimum set: `RL_SIGNIN` and `RL_RESET`, each keyed by IP, plus
+`RL_SIGNUP` wherever sign-up exists; `RL_API` keyed by the resolved principal. A product
+without sign-up declares no `RL_SIGNUP`. — *Why:* IP-keyed limits stop
 credential-stuffing and signup spam before they reach the deliberately-slow password
 hash (§4); principal-keyed limits protect the API from one compromised key regardless of
-source IP.
+source IP. A binding for a route that does not exist limits nothing.
 
 **A rate-limit helper degrades open when its binding is absent.** Local `wrangler dev`
 doesn't provision ratelimit bindings by default; a helper that throws instead turns
@@ -521,9 +583,10 @@ every local sign-in into a 500. — *Why:* fail-closed belongs where the binding
 production; fail-open locally keeps the dev loop working without binding gymnastics per
 clone.
 
-**Turnstile guards every unauthenticated form that sends email**: sign-up, password
-reset, invite request. — *Why:* these are the forms an attacker turns into an email bomb
-against a third party; a challenge is cheaper than the abuse mailbox that follows.
+**Turnstile guards every unauthenticated form that sends email**: password reset always,
+and sign-up and invite request where they exist. — *Why:* these are the forms an
+attacker turns into an email bomb against a third party; a challenge is cheaper than the
+abuse mailbox that follows.
 
 ## 8. Testing
 

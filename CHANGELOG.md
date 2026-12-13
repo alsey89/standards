@@ -2,6 +2,51 @@
 
 One version number spans the document set (`standards/`, `guides/`).
 
+## 2.8 — 2026-12-13
+
+Four corrections from a product repo being brought to zero deviations. In three places the
+standard asked a conforming product to build something it has no use for, or left it no
+conforming shape for something it does; the fourth is wording that had gone stale.
+**Additive and relaxing; nothing is retroactive.** A repo conforming to 2.7 conforms to
+2.8 unchanged. Every rule touched here gets wider, not stricter, and the two new
+obligations, the narrowed `public` set and the sandbox purge's check, bind only a product
+that takes the new latitude.
+
+- **The auth path tables fix where a flow goes, not which flows a product has**
+  (conventions §3; ops §1, §4, §4.1, §7). Sign-in, sign-out and the session read always
+  exist. Password reset exists in every product with passwords, behind `RL_RESET` and
+  Turnstile, and is now a rule of its own rather than a row in a table. Sign-up,
+  verify-email, accept-invite and OAuth exist where the product has the flow behind them.
+  An invite-only product, whose accounts come only from invitations, has no sign-up,
+  verify-email or OAuth routes and no `RL_SIGNUP`, and OAuth is optional rather than
+  Google by default. Read as a list of flows to build, 2.7 asked such a product for
+  onboarding with no consumer, against the rule `config/` and environments already follow.
+- **A public route family can be scoped to one tenant by a public identifier** (ops §5;
+  architecture §4, §10; tenant scoping guide). A guest-facing product has routes with no
+  principal that read and write one tenant's rows: a booking page at `/r/:slug`, a
+  waitlist, a queue. In 2.7 their only conforming home was `global()`, which takes tenant
+  isolation off exactly the routes most exposed to the internet. A family composing
+  `allowPublic` now resolves the tenant from its slug through `global()`, and
+  `middleware/scope.ts` hands it `forTenant(db, tenantId).public`: a narrowed method set
+  that is a member of what `forTenant` returns, not a fourth factory, and holds no
+  reference back to the full repo. The slug is a public address, not a credential. The
+  `public` member is the audit list for anonymous tenant writes, as `forTenantAsStaff` is
+  for cross-tenant access. "Never from a client-supplied id" stays true for every other
+  family.
+- **A sandbox tenant's rows may be hard-deleted** (ops §5). A tenant marked `sandbox` when
+  it is created, and never re-marked either way, may have its rows wiped and regenerated
+  as a whole, by a `forTenant` method in `db/scope.ts` that checks the mark and throws on
+  a real tenant, with a worker test holding that. A product repo's sales demos restage
+  their whole timeline daily, wipe it on reset and are purged at expiry, hundreds of rows
+  per demo per day; soft-deleted, that grows D1 without bound and leaves tombstones in
+  every read, for data nobody will ever ask support to recover. Real tenants keep soft
+  delete without exception.
+- **The reference-implementations paragraph names no version** (architecture §14). It
+  still said the reference repos carry deviations "from 2.0" and that "2.0 is the target
+  for new work". It now says the same of whichever version is current, so it does not go
+  stale at the next bump: the reference repos record their gaps, and nothing is
+  retroactive unless a changelog entry says so.
+
 ## 2.7 — 2026-11-07
 
 Password hashing is raised to OWASP's minimum. This came out of a product repo's
