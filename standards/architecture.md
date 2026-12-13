@@ -273,8 +273,8 @@ route-table test walks it, §11), and re-exports Durable Object classes.
   the wrongly-scoped query has nowhere to be written.
 - **Scoped accessors are constructed only in `src/worker/middleware/scope.ts`,
   from the resolved `Principal`** — or, for a public family addressed by a
-  tenant's public identifier, from that identifier, and then only as the
-  narrowed public method set. The D1 binding (`env.DB`, `.prepare(`,
+  public identifier (a tenant's, or a published resource's), from the tenant
+  that identifier resolves to, and then only as the narrowed public method set. The D1 binding (`env.DB`, `.prepare(`,
   `drizzle(`) is touched in exactly three places — `src/worker/index.ts`,
   `src/worker/middleware/scope.ts`, and under `src/worker/db/` — and
   `scripts/check-boundaries.mjs` enforces exactly that allowlist — the first
@@ -649,8 +649,8 @@ their cookie, password hashing and OAuth, and the tenancy accessors. Two
 invariants are structural and belong here: **the tenant key comes from a
 verified credential** — the session for app routes, the verified
 signature/token for webhooks — **never from client input**, with one narrow
-exception: a public route family addressed by a tenant's public identifier
-(a booking page's slug) resolves the tenant from it and gets only the
+exception: a public route family addressed by a public identifier (a booking
+page's slug, a published tour's slug) resolves the owning tenant from it and gets only the
 narrowed `forTenant(…).public` method set, what an anonymous visitor may do
 ([ops §5](ops.md)). The key enters
 queries only through the `db/` scoped accessor constructed in

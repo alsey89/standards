@@ -362,11 +362,16 @@ laptop, so a Free-plan product measures it on a deployed Worker before relying o
 
 - **OAuth is optional. A product that offers it starts with Google as the baseline
   provider; LINE is added where the market needs it** (e.g. a Taiwan-market consumer
-  product) — neither requires the other. An invite-only product has no OAuth at all
-  ([conventions §3](conventions.md)). — *Why:* one baseline provider means every
+  product) — neither requires the other. — *Why:* one baseline provider means every
   product's OAuth wiring is the same code path to review, and a second is a market
-  decision, not an architectural one. Whether to offer it at all is a decision about who
-  may create an account, which is the product's.
+  decision, not an architectural one. Whether to offer it at all is the product's call.
+- **In a product without sign-up, an OAuth callback never creates an account.** It
+  signs in the account whose email matches the provider's verified email, or completes
+  an accepted invite sent to that email, and otherwise refuses
+  ([conventions §3](conventions.md)). — *Why:* OAuth is a way to sign in as well as a
+  way to sign up. A callback that creates an account on first contact is a sign-up
+  page, and an invite-only product that ships it has quietly opened registration to
+  anyone with a Google account.
 - **`state` is carried in a cookie with a 10-minute lifetime**, checked on callback
   first. — *Why:* it's the redirect flow's CSRF defense; a state cookie that outlives
   the flow it protects is a replay window.
@@ -427,37 +432,51 @@ cross-tenant audit list in any product on this stack, however that product spell
 tenant column.
 
 **`src/worker/db/global.ts` implements the unscoped query modules `global()` returns** —
-user lookup by email, session create/validate, password-reset tokens, global config —
-and nothing else declares an unscoped query. — *Why:* a separate, loudly-named home
+user lookup by email, session create/validate, password-reset tokens, global config, and
+resolving a public identifier to its tenant (below) — and nothing else declares an
+unscoped query. — *Why:* a separate, loudly-named home
 keeps "unscoped" a visible decision instead of a quiet default that a reviewer has to
 notice the absence of.
 
 **Scoped accessors are constructed only in `src/worker/middleware/scope.ts`, from the
 resolved `Principal` (§2)** — never from a client-supplied id, and never in a route or a
 service. The one exception is the next rule, and it is exactly as wide as stated there:
-a family composing `allowPublic`, a tenant's public identifier, and the `public` method
+a family declared public, a public identifier in its path, and the `public` method
 set. — *Why:* one construction site is the whole isolation guarantee: below it the
 tenant key is closed over and cannot be passed, so the classic
 filter-by-client-supplied-workspace-id bug has nowhere to be written.
 
-**A public route family addressed by a tenant's public identifier gets
-`forTenant(db, tenantId).public`, never the full `forTenant` surface.** The family
-composes `allowPublic` (§2) and names the tenant by a public identifier in its path — a
-booking page's slug. `middleware/scope.ts` resolves the identifier through `global()`
-(`findTenantBySlug`, in `db/global.ts`), answers `NOT_FOUND` when nothing matches, and
-hands the route only the `public` member: the operations an anonymous visitor performs on
-that one tenant, such as reading availability, creating a booking or joining a waitlist.
-`public` is a member of what `forTenant` returns, not a fourth factory, and it holds no
-reference back to the full repo. **The identifier is a public address, not a
-credential:** anyone can learn it, so it grants what an anonymous visitor may do and
-nothing a principal could. Each write in the set is an unauthenticated write, under §7's
-rate limit and Turnstile rules. — *Why:* a guest-facing product has public routes that
-read and write one tenant's rows with no principal. Without this rule the only
-conforming home for them is `global()`, which removes tenant isolation from exactly the
-routes most exposed to the internet. Narrowed, the tenant id stays closed over and the
-three factory names stand, and the `public` member is the complete list of what the
-internet can do to a tenant: review it as the audit list for anonymous tenant writes,
-as `grep forTenantAsStaff` is the list for cross-tenant access.
+**A public route family addressed by a public identifier gets
+`forTenant(db, tenantId).public`, never the full `forTenant` surface.** The family is
+declared public by whichever mechanism the product uses (§2): it composes `allowPublic`,
+or its routes are `"public"` in the authorization map. Its path carries a public
+identifier — a tenant's own (a booking page's slug) or a published resource's that one
+tenant owns (a public tour's slug). `middleware/scope.ts` resolves the identifier through
+`global()` (in `db/global.ts`) to the owning tenant, answers `NOT_FOUND` unless the target
+exists, is not deleted and is published, and hands the route only the `public` member:
+the operations an anonymous visitor performs on that one tenant, such as reading
+availability, creating a booking or leaving a lead. "Published" is the product's own
+switch, a tenant's public page turned on or a resource's published state; a tenant whose
+slug exists for some other reason does not thereby accept anonymous writes. `public` is a
+member of what `forTenant` returns, not a fourth factory, and it holds no reference back
+to the full repo. **The identifier is a public address, not a credential:** anyone can
+learn it, so it grants what an anonymous visitor may do and nothing a principal could.
+Each write in the set is an unauthenticated write, under §7's rate limit and Turnstile
+rules. — *Why:* a guest-facing product has public routes that read and write one
+tenant's rows with no principal. Without this rule the only conforming home for them is
+`global()`, which removes tenant isolation from exactly the routes most exposed to the
+internet. Narrowed, the tenant id stays closed over and the three factory names stand,
+and the `public` member is the complete list of what the internet can do to a tenant:
+review it as the audit list for anonymous tenant writes, as `grep forTenantAsStaff` is
+the list for cross-tenant access.
+
+**A link that must stay private, or be revocable, is a token, not a public address.** A
+public address is meant to be printed and shared, and anyone holding it gets the same
+thing. A link meant for one recipient — a signing request, a private share, an embed
+issued to one site — is an `integration` credential (§2.1): unguessable, revocable, and
+resolved into a `Principal` like any other. — *Why:* the two look alike
+in a URL and fail differently. A slug used where a token was needed cannot be revoked
+and can be guessed, and a token used where a slug was needed makes a flyer expire.
 
 Full wiring, the scope taxonomy per route family, and the review checklist: [tenant
 scoping guide](../guides/tenant-scoping.md), which this document agrees with.
@@ -482,7 +501,7 @@ places are a fact a script can hold, and anything else touching the binding is a
 that escaped the chokepoint.
 
 **Every `baseFields` table carries `deleted_at`; a row is soft-deleted, never
-hard-deleted (a sandbox tenant's wipe, below, is the one exception), and every read
+hard-deleted (a disposable tenant's wipe, below, is the one exception), and every read
 composes a `notDeleted` helper alongside the tenant filter:**
 
 ```ts
@@ -494,35 +513,48 @@ export const notDeleted = (table: { deletedAt: unknown }) => isNull(table.delete
 — *Why:* recovery and audit trails depend on the row surviving; a hard `DELETE` cannot
 be undone by a support request.
 
-**A sandbox tenant's rows may be hard-deleted and regenerated as a whole; a real
-tenant's rows never are.** A sandbox is a tenant whose own row says so: a `sandbox`
-column set when the tenant is created and never updated in either direction, so no
-accessor method writes it after the insert. The hard delete lives in `db/scope.ts`, as a
-`forTenant` method that reads the mark first and throws, deleting nothing, when the
-tenant is real; a worker test calls it against a real tenant and asserts that it throws
-and that every row survives. Ordinary deletes inside a sandbox stay soft — the exception
-is the bulk wipe, nothing else:
+**A disposable tenant's rows may be hard-deleted and regenerated as a whole; a real
+tenant's rows never are.** A disposable tenant holds only data the product generated to
+throw away: a sales demo, a load-test or end-to-end fixture tenant. It is not a
+customer's test workspace, whose contents a customer built and expects to keep — that is
+a real tenant, however it is labelled in the product. A disposable tenant is one whose
+own row says so: a `disposable` column set when the tenant is created and never updated
+in either direction, held by a trigger in a migration rather than by review:
+
+```sql
+CREATE TRIGGER tenants_disposable_fixed
+BEFORE UPDATE OF disposable ON tenants
+WHEN NEW.disposable IS NOT OLD.disposable
+BEGIN SELECT RAISE(ABORT, 'tenants.disposable is fixed at creation'); END;
+```
+
+The hard delete lives in `db/scope.ts`, as a `forTenant` method that reads the mark first
+and throws, deleting nothing, when the tenant is real; a worker test calls it against a
+real tenant and asserts that it throws and that every row survives. It covers every
+tenant-owned table. When the tenant itself is retired, the same method also deletes the
+tenant row and anything outside tenant-owned tables that belongs only to it, such as
+users who belong to no other tenant and their sessions; nothing else hard-deletes those. Ordinary deletes inside a disposable
+tenant stay soft — the exception is the bulk wipe, nothing else:
 
 ```ts
 // src/worker/db/scope.ts — inside forTenant(db, tenantId)
-purgeSandbox: async () => {
-  const t = await db.select({ sandbox: tenants.sandbox }).from(tenants)
+purgeDisposable: async () => {
+  const t = await db.select({ disposable: tenants.disposable }).from(tenants)
     .where(eq(tenants.id, tenantId)).get();
-  if (!t?.sandbox) throw new Error("purgeSandbox: not a sandbox tenant"); // fails closed
+  if (!t?.disposable) throw new Error("purgeDisposable: not a disposable tenant"); // fails closed
   await db.batch([
     db.delete(widgets).where(eq(widgets.tenantId, tenantId)),
-    // …one statement per table the wipe covers
+    // …one statement per tenant-owned table
   ]);
 },
 ```
 
-— *Why:* a product repo's sales demos are sandbox tenants: each restages its whole
-timeline daily, wipes it on reset and is purged when the demo expires, hundreds of rows
-per demo per day. Soft-deleted, that grows D1 without bound and leaves tombstones in
-every read, while the rule's reason — recovery and audit through a support request —
-does not apply to data generated to be thrown away. A mark fixed at creation is what
-makes the check safe: one that could be set later is one bug away from a real tenant
-becoming purgeable.
+— *Why:* a demo that restages its whole timeline daily, wipes on reset and is purged at
+expiry writes hundreds of rows per day. Soft-deleted, that grows D1 without bound and
+leaves tombstones in every read, while the rule's reason — recovery and audit through a
+support request — does not apply to data generated to be thrown away. A mark fixed at
+creation is what makes the check safe: one that could be set later is one bug away from
+a real tenant becoming purgeable, which is why the trigger holds it and not a habit.
 
 **Platform-level system-admin access is an email allowlist, `SYSTEM_ADMIN_EMAILS`, never
 a rung inside the product's own role model.** — *Why:* a role rung requires every

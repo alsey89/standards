@@ -151,8 +151,10 @@ are not a list of flows every product builds.** Sign-in, sign-out and the sessio
 always exist, and any product with passwords has forgot and reset password
 ([ops §4](ops.md)). Sign-up, verify-email, accept-invite and OAuth exist only where the
 product has the flow behind them. An invite-only product has accept-invite and no
-sign-up, verify-email or OAuth routes, because accepting an invite already proves the
-email it was sent to. A flow added later takes its path from the table, not a new one.
+sign-up; it needs no verify-email for the address an invite was accepted at, because
+accepting the invite already proves it, though changing that address later is a flow
+that does. It may offer OAuth as a way to sign in, never as a way to create an account
+([ops §4.1](ops.md)). A flow added later takes its path from the table, not a new one.
 — *Why:* the rule `config/` follows ([architecture §5](architecture.md)): nothing
 exists until it has a real consumer. A sign-up page built to fill a row of a path
 table brings its endpoint, its email and its rate limit with it, all for onboarding
