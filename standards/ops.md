@@ -28,9 +28,9 @@ This document fixes:
 
 **Left to the product, stated once so nothing invents a rule for it:** the
 role/permission model (rank enum, capability strings, bitflags — pick one), the tenant
-noun (`org_id`, `temple_id`, `company_id` — §5), which ways in it offers beyond sign-in —
-sign-up, invitations, OAuth ([conventions §3](conventions.md)) — and which OAuth
-providers beyond Google it needs (§4).
+noun (`org_id`, `temple_id`, `company_id` — §5), which ways in it offers beyond
+sign-in — sign-up, invitations, OAuth ([conventions §3](conventions.md)) — and which
+OAuth providers beyond Google it needs (§4).
 
 ## 2. Principals
 
@@ -365,13 +365,13 @@ laptop, so a Free-plan product measures it on a deployed Worker before relying o
   product) — neither requires the other. — *Why:* one baseline provider means every
   product's OAuth wiring is the same code path to review, and a second is a market
   decision, not an architectural one. Whether to offer it at all is the product's call.
-- **In a product without sign-up, an OAuth callback never creates an account.** It
-  signs in the account whose email matches the provider's verified email, or completes
-  an accepted invite sent to that email, and otherwise refuses
-  ([conventions §3](conventions.md)). — *Why:* OAuth is a way to sign in as well as a
-  way to sign up. A callback that creates an account on first contact is a sign-up
-  page, and an invite-only product that ships it has quietly opened registration to
-  anyone with a Google account.
+- **In a product without sign-up, an OAuth callback never creates an account except by
+  accepting a pending invite sent to the provider's verified email.** It signs in the
+  account whose email matches that verified email, accepts such an invite, and
+  otherwise refuses ([conventions §3](conventions.md)). — *Why:* OAuth is a way to sign
+  in as well as a way to sign up. A callback that creates an account on first contact
+  is a sign-up page, and an invite-only product that ships it has quietly opened
+  registration to anyone with a Google account.
 - **`state` is carried in a cookie with a 10-minute lifetime**, checked on callback
   first. — *Why:* it's the redirect flow's CSRF defense; a state cookie that outlives
   the flow it protects is a replay window.
@@ -450,10 +450,11 @@ filter-by-client-supplied-workspace-id bug has nowhere to be written.
 `forTenant(db, tenantId).public`, never the full `forTenant` surface.** The family is
 declared public by whichever mechanism the product uses (§2): it composes `allowPublic`,
 or its routes are `"public"` in the authorization map. Its path carries a public
-identifier — a tenant's own (a booking page's slug) or a published resource's that one
-tenant owns (a public tour's slug). `middleware/scope.ts` resolves the identifier through
-`global()` (in `db/global.ts`) to the owning tenant, answers `NOT_FOUND` unless the target
-exists, is not deleted and is published, and hands the route only the `public` member:
+identifier — a tenant's own (a booking page's slug), a published resource's that one
+tenant owns (a public tour's slug), or a record token (below). `middleware/scope.ts`
+resolves the identifier through `global()` (in `db/global.ts`) to the owning tenant,
+answers `NOT_FOUND` unless the target exists, is not deleted and is published (for a
+token, still live), and hands the route only the `public` member:
 the operations an anonymous visitor performs on that one tenant, such as reading
 availability, creating a booking or leaving a lead. "Published" is the product's own
 switch, a tenant's public page turned on or a resource's published state; a tenant whose
@@ -470,13 +471,30 @@ and the `public` member is the complete list of what the internet can do to a te
 review it as the audit list for anonymous tenant writes, as `grep forTenantAsStaff` is
 the list for cross-tenant access.
 
-**A link that must stay private, or be revocable, is a token, not a public address.** A
-public address is meant to be printed and shared, and anyone holding it gets the same
-thing. A link meant for one recipient — a signing request, a private share, an embed
-issued to one site — is an `integration` credential (§2.1): unguessable, revocable, and
-resolved into a `Principal` like any other. — *Why:* the two look alike
-in a URL and fail differently. A slug used where a token was needed cannot be revoked
-and can be guessed, and a token used where a slug was needed makes a flyer expire.
+**A link meant for one recipient, or one that must be revocable, carries a token, not a
+public address — and a token that hands one record to an anonymous holder never becomes
+a `Principal`.** A record token — manage this booking, this queue ticket, this signing
+request — is random and stored on its record, so the record it is stored on fixes what
+it reaches. It is checked inside the `public` method that acts on that record, which
+takes the token rather than the record's id (`cancelBookingByToken(token)`), so every
+method in `public` stays safe to call with any input from anyone. A token issued to a
+party with standing access — an embed issued to one site, a connected integration — is
+an `integration` credential (§2.1) and does resolve into a `Principal`. — *Why:* a
+public address, a record token and a credential look alike in a URL and fail
+differently. A slug used where a token was needed can be guessed and cannot be revoked;
+a token used where a slug was needed makes a flyer expire; and a record token resolved
+into a `Principal` passes `requireAuth`, turning a booking link into a session for every
+route that asks for no more than a signed-in caller.
+
+**Record tokens follow ordinary practice for links that act as keys:** at least 128
+random bits from `crypto.getRandomValues`; a `GET` that carries one only reads, and
+changes go by `POST` with the token in the body; the token is kept out of request logs
+and never handed to a third party, an OAuth `state` included; a wrong token and a
+missing record answer the same `NOT_FOUND`; and the token stops working when its record
+no longer needs it, with rotation as the way to revoke it. — *Why:* a link that unlocks
+something is only as private as the places it is written down. Link previews in chat
+apps fetch every URL they are shown, logs and third parties keep what they are sent, and
+a link that outlives its booking is a key nobody remembers handing out.
 
 Full wiring, the scope taxonomy per route family, and the review checklist: [tenant
 scoping guide](../guides/tenant-scoping.md), which this document agrees with.
@@ -513,8 +531,8 @@ export const notDeleted = (table: { deletedAt: unknown }) => isNull(table.delete
 — *Why:* recovery and audit trails depend on the row surviving; a hard `DELETE` cannot
 be undone by a support request.
 
-**A disposable tenant's rows may be hard-deleted and regenerated as a whole; a real
-tenant's rows never are.** A disposable tenant holds only data the product generated to
+**A disposable tenant's rows may be wiped and regenerated; a real tenant's rows never
+are hard-deleted.** A disposable tenant holds only data the product generated to
 throw away: a sales demo, a load-test or end-to-end fixture tenant. It is not a
 customer's test workspace, whose contents a customer built and expects to keep — that is
 a real tenant, however it is labelled in the product. A disposable tenant is one whose
@@ -528,25 +546,33 @@ WHEN NEW.disposable IS NOT OLD.disposable
 BEGIN SELECT RAISE(ABORT, 'tenants.disposable is fixed at creation'); END;
 ```
 
-The hard delete lives in `db/scope.ts`, as a `forTenant` method that reads the mark first
-and throws, deleting nothing, when the tenant is real; a worker test calls it against a
-real tenant and asserts that it throws and that every row survives. It covers every
-tenant-owned table. When the tenant itself is retired, the same method also deletes the
-tenant row and anything outside tenant-owned tables that belongs only to it, such as
-users who belong to no other tenant and their sessions; nothing else hard-deletes those. Ordinary deletes inside a disposable
-tenant stay soft — the exception is the bulk wipe, nothing else:
+A wipe hard-deletes whole tables for the tenant: all of its tenant-owned tables when the
+tenant is retired, or a named set when it is restaged (a demo's daily activity, keeping
+its settings). Each wipe is a `forTenant` method in `db/scope.ts` that checks the mark
+through one shared helper and throws, deleting nothing, when the tenant is real; a
+worker test calls each one against a real tenant and asserts that it throws and that
+every row survives. Retiring the tenant also deletes the tenant row and anything outside
+tenant-owned tables that belongs only to it, such as users who belong to no other tenant
+and their sessions; nothing else hard-deletes those. The product's own delete actions
+stay soft inside a disposable tenant too — the exception is the wipe, nothing else:
 
 ```ts
 // src/worker/db/scope.ts — inside forTenant(db, tenantId)
-purgeDisposable: async () => {
+const assertDisposable = async () => {
   const t = await db.select({ disposable: tenants.disposable }).from(tenants)
     .where(eq(tenants.id, tenantId)).get();
-  if (!t?.disposable) throw new Error("purgeDisposable: not a disposable tenant"); // fails closed
-  await db.batch([
-    db.delete(widgets).where(eq(widgets.tenantId, tenantId)),
-    // …one statement per tenant-owned table
-  ]);
-},
+  if (!t?.disposable) throw new Error("not a disposable tenant"); // fails closed
+};
+return {
+  // …
+  resetDemoActivity: async () => {
+    await assertDisposable();
+    await db.batch([
+      db.delete(bookings).where(eq(bookings.tenantId, tenantId)),
+      // …one statement per table this wipe names
+    ]);
+  },
+};
 ```
 
 — *Why:* a demo that restages its whole timeline daily, wipes on reset and is purged at
@@ -555,6 +581,8 @@ leaves tombstones in every read, while the rule's reason — recovery and audit 
 support request — does not apply to data generated to be thrown away. A mark fixed at
 creation is what makes the check safe: one that could be set later is one bug away from
 a real tenant becoming purgeable, which is why the trigger holds it and not a habit.
+Delete actions stay soft so that a demo goes through the same delete paths as the
+product it is selling.
 
 **Platform-level system-admin access is an email allowlist, `SYSTEM_ADMIN_EMAILS`, never
 a rung inside the product's own role model.** — *Why:* a role rung requires every

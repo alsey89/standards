@@ -273,8 +273,9 @@ route-table test walks it, §11), and re-exports Durable Object classes.
   the wrongly-scoped query has nowhere to be written.
 - **Scoped accessors are constructed only in `src/worker/middleware/scope.ts`,
   from the resolved `Principal`** — or, for a public family addressed by a
-  public identifier (a tenant's, or a published resource's), from the tenant
-  that identifier resolves to, and then only as the narrowed public method set. The D1 binding (`env.DB`, `.prepare(`,
+  public identifier (a tenant's slug, a published resource's, or a record
+  token), from the tenant that identifier resolves to, and then only as the
+  narrowed public method set. The D1 binding (`env.DB`, `.prepare(`,
   `drizzle(`) is touched in exactly three places — `src/worker/index.ts`,
   `src/worker/middleware/scope.ts`, and under `src/worker/db/` — and
   `scripts/check-boundaries.mjs` enforces exactly that allowlist — the first

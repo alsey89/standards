@@ -153,8 +153,9 @@ always exist, and any product with passwords has forgot and reset password
 product has the flow behind them. An invite-only product has accept-invite and no
 sign-up; it needs no verify-email for the address an invite was accepted at, because
 accepting the invite already proves it, though changing that address later is a flow
-that does. It may offer OAuth as a way to sign in, never as a way to create an account
-([ops §4.1](ops.md)). A flow added later takes its path from the table, not a new one.
+that does. It may offer OAuth to sign in and to accept a pending invite, never to create
+an account any other way ([ops §4.1](ops.md)). A flow added later takes its path from
+the table, not a new one.
 — *Why:* the rule `config/` follows ([architecture §5](architecture.md)): nothing
 exists until it has a real consumer. A sign-up page built to fill a row of a path
 table brings its endpoint, its email and its rate limit with it, all for onboarding

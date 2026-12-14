@@ -7,11 +7,12 @@ One version number spans the document set (`standards/`, `guides/`).
 Four corrections, raised by one product repo and checked against the others that pin the
 standard. In three places the standard asked a conforming product to build something it
 has no use for, or left it no conforming shape for something several products do; the
-fourth is wording that had gone stale. **Nothing is retroactive.** Three things change
+fourth is wording that had gone stale. **Nothing is retroactive.** Four things change
 for a repo conforming to 2.7, and each is recorded as a gap rather than fixed on bump:
 public routes that read or write one tenant's rows through `global()` now belong in the
 narrowed `public` set; a product with passwords and no self-serve reset now records that;
-and an invite-only product whose OAuth callback creates accounts now records that.
+an invite-only product whose OAuth callback creates accounts outside a pending invite now
+records that; and so does a guest link whose token misses the record-token practices.
 Everything else here only widens what conforms.
 
 - **The auth path tables fix where a flow goes, not which flows a product has**
@@ -21,9 +22,10 @@ Everything else here only widens what conforms.
   verify-email, accept-invite and OAuth exist where the product has the flow behind them,
   and a product without sign-up declares no `RL_SIGNUP`. OAuth is optional rather than
   Google by default, and is a way to sign in as well as to sign up: in a product without
-  sign-up, the callback signs in an existing account or completes an invite and never
-  creates one. Read as a list of flows to build, 2.7 asked an invite-only product for
-  onboarding with no consumer, against the rule `config/` and environments already follow.
+  sign-up, the callback signs in an existing account or accepts a pending invite sent to
+  the provider's verified email, and creates an account no other way. Read as a list of
+  flows to build, 2.7 asked an invite-only product for onboarding with no consumer,
+  against the rule `config/` and environments already follow.
 - **A public route family can be scoped to one tenant by a public identifier** (ops §5;
   architecture §4, §10; tenant scoping guide). Guest-facing products have routes with no
   principal that read and write one tenant's rows: a booking page, a waitlist, a queue, a
@@ -35,15 +37,23 @@ Everything else here only widens what conforms.
   and is published. `middleware/scope.ts` hands it `forTenant(db, tenantId).public`: a
   narrowed method set that is a member of what `forTenant` returns, not a fourth factory,
   and holds no reference back to the full repo. The slug is a public address, not a
-  credential; a link meant for one recipient, or one that must be revocable, is an
-  `integration` token instead. The `public` member is the audit list for anonymous tenant
-  writes, as `forTenantAsStaff` is for cross-tenant access. "Never from a client-supplied
-  id" stays true for every other family.
-- **A disposable tenant's rows may be hard-deleted** (ops §5). A tenant holding only data
-  the product generated to throw away — a sales demo, a test fixture, never a customer's
-  test workspace — is marked `disposable` when it is created. A migration's trigger keeps
-  the mark from changing, and a `forTenant` method in `db/scope.ts` checks it and throws
-  on a real tenant, with a worker test holding that. Demos that restage their timeline
+  credential. A link meant for one recipient, or one that must be revocable, carries a
+  record token: random, stored on its record, checked inside the `public` method that
+  acts on that record, and never resolved into a `Principal`, which would pass
+  `requireAuth` and open the staff app to anyone holding a booking link. Record tokens
+  follow ordinary practice: 128 random bits, reads only on `GET`, kept out of logs and
+  away from third parties, one `NOT_FOUND` for a wrong token or a missing record, and
+  expiry with the record. A token for a party with standing access, such as an embed
+  issued to one site, stays an `integration` credential. The `public` member is the audit
+  list for anonymous tenant writes, as `forTenantAsStaff` is for cross-tenant access.
+  "Never from a client-supplied id" stays true for every other family.
+- **A disposable tenant's rows may be wiped** (ops §5). A tenant holding only data the
+  product generated to throw away — a sales demo, a test fixture, never a customer's test
+  workspace — is marked `disposable` when it is created. A migration's trigger keeps the
+  mark from changing. A wipe hard-deletes whole tables for the tenant, all of them when
+  it is retired or a named set when it is restaged, and each wipe method checks the mark
+  through one helper and throws on a real tenant, with a worker test holding that. The
+  product's own delete actions stay soft even there. Demos that restage their timeline
   daily write hundreds of rows a day; soft-deleted, that grows D1 without bound and leaves
   tombstones in every read, for data nobody will ever ask support to recover. Real tenants
   keep soft delete without exception.

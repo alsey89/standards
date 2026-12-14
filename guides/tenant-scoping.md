@@ -92,6 +92,11 @@ export function forTenant(db: Db, tenantId: string) {
           id: crypto.randomUUID(), tenantId,
           partySize: input.partySize, guestName: input.guestName,
         }),
+      // Acts on one record: takes that record's token, never its id.
+      cancelBookingByToken: (token: string) =>
+        db.update(reservations).set({ status: "cancelled" })
+          .where(and(eq(reservations.tenantId, tenantId),
+            eq(reservations.manageToken, token), notDeleted(reservations))),
     },
   };
 }
@@ -113,8 +118,10 @@ The slug is a **public address, not a credential**. It is printed on flyers and
 pasted into other sites, so it grants what any visitor on the internet may do
 and nothing more; every write in `public` is an unauthenticated write, behind a
 rate limit and, where it sends email, Turnstile ([ops §7](../standards/ops.md)).
-A link meant for one recipient, or one that must be revocable, is not a slug
-but an `integration` token ([ops §5](../standards/ops.md)). The page itself
+A link meant for one recipient, or one that must be revocable, carries a
+record token instead: the `public` method that acts on that record takes the
+token and checks it, and the token never becomes a `Principal`
+([ops §5](../standards/ops.md)). The page itself
 lives outside `/app`, so its prefix (`/r`, `/tours`) is declared in
 `PUBLIC_PREFIXES` ([conventions §2.1](../standards/conventions.md)).
 
@@ -239,11 +246,13 @@ From [architecture §13](../standards/architecture.md) and
   accessor from the resolved `Principal` verified upstream
   ([ops §2](../standards/ops.md)). A route that passes any client-supplied id
   into `forTenant()` defeats the chokepoint. The one id that comes from the
-  request is a public family's identifier, resolved through `global()` inside
-  `publicTenantScope` only when its target is published, and it yields only
-  `.public`.
+  request is a public family's identifier (a slug, or a record token),
+  resolved through `global()` inside `publicTenantScope` only when its target
+  is published or live, and it yields only `.public`.
 - **Review fact (not mechanizable):** the `public` member of `forTenant` is the
   complete list of what an anonymous visitor can do to a tenant, writes
-  included — audit it as you audit `forTenantAsStaff`. Each method is something
-  anyone on the internet may do, each read returns only what a visitor may see,
-  and each write sits behind a rate limit ([ops §7](../standards/ops.md)).
+  included — audit it as you audit `forTenantAsStaff`. Each method is safe to
+  call with any input from anyone: it does only what any visitor may do, or it
+  acts on one record and checks that record's token itself. Each read returns
+  only what a visitor may see, and each write sits behind a rate limit
+  ([ops §7](../standards/ops.md)).
