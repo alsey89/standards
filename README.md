@@ -3,14 +3,14 @@
 The canonical standards for [alsey89](https://github.com/alsey89) products. Plain
 markdown, no build step — what you read here *is* the published artifact.
 
-**Current version: Product Standard v2.8.**
+**Current version: Product Standard v2.9.**
 
 | Document | What it fixes |
 |---|---|
 | [standards/architecture.md](standards/architecture.md) | Repo layout, the three surfaces, the serving model, the build pipeline |
 | [standards/conventions.md](standards/conventions.md) | Routes and URLs, the route declaration, the API contract, pagination, i18n, naming |
 | [standards/ops.md](standards/ops.md) | Principals and sessions, passwords and OAuth, tenancy, env and secrets, rate limiting, testing, CI and deploy |
-| [standards/styling.md](standards/styling.md) | The token contract, dark mode, components, type, icons |
+| [standards/styling.md](standards/styling.md) | The token contract, dark mode, components, type, icons, motion and button feedback |
 | [guides/bootstrap.md](guides/bootstrap.md) | Assembling a new product on the standard |
 | [guides/tenant-scoping.md](guides/tenant-scoping.md) | Wiring tenant isolation through the `db/` chokepoint |
 

@@ -5,7 +5,7 @@ one deploy, one domain — serving three surfaces**: the SPA, the Worker (the
 JSON API), and the site. The three share a typed product config, one set of
 design tokens, and an internal app contract.
 
-**Standard version: 2.8** — changelog in [CHANGELOG.md](../CHANGELOG.md).
+**Standard version: 2.9** — changelog in [CHANGELOG.md](../CHANGELOG.md).
 
 This document is **normative**: it fixes the stack, the top-level layout, how
 the three surfaces share code, and how one Worker serves and builds them.
@@ -19,8 +19,8 @@ conventions — error handling, testing depth, env validation, auth/tenancy
 beyond the structural rules below — are fixed by the companion documents
 [conventions.md](conventions.md) and [ops.md](ops.md) (§10–§12 point at
 `ops.md`; `conventions.md` is referenced where names and shapes are fixed).
-Design tokens, dark mode, and component primitives are fixed by
-[styling.md](styling.md).
+Design tokens, dark mode, component primitives, and motion and feedback are fixed
+by [styling.md](styling.md).
 
 ---
 
@@ -171,7 +171,7 @@ src/client/
 │   ├── shell/                #   the app shell (chrome, nav, layout)
 │   └── <area>/               #   feature components, grouped past ~15 files
 ├── stores/                   # client state
-└── lib/                      # cn(), small helpers (shadcn convention)
+└── lib/                      # cn(), actions.ts (styling §7), small helpers
 ```
 
 File extensions follow the framework (`.ts`/`.tsx`/`.vue`); the names and the
@@ -726,6 +726,7 @@ with `""` on the next deploy.
 | `run_worker_first` agrees with `config/routes.ts` | a test compares the derived list with `wrangler.jsonc` (§7) |
 | Formatting | the format check in `check` — one formatter, defaults, no argument |
 | A Worker promise is awaited or handed to `ctx.waitUntil` | `no-floating-promises`, type-aware, over `src/worker/` in `check` ([ops §9](ops.md)) |
+| A press is answered: working, done, failed | `test/client/actions.test.ts` holds the runner — a second press ignored, refreshed before done, a failure leaves it ready to retry ([styling §7](styling.md)) |
 | Serving model (§7) | `npm run verify:serving` — status table in the [bootstrap guide](../guides/bootstrap.md) |
 
 **The boundary table.** `scripts/check-boundaries.mjs` holds one row per "X
@@ -743,6 +744,8 @@ each binding or rule of its own. These are the seed rows:
 | a `"/app/…"` literal | `src/client/` | `src/client/router.ts` | paths declared once in `config/routes.ts` ([conventions §2](conventions.md)) |
 | `console.` | `src/worker/` | `src/worker/lib/log.ts` | one logger, `X-Request-Id` on every line ([ops §9](ops.md)) |
 | `window.`, `document.` | `src/worker/` | nowhere | the Worker never touches a DOM global (§4); a local named `window` is renamed, not allowlisted |
+| `from "sonner"`, `from "vue-sonner"`, or the product's own toast module | `src/client/` | `src/client/lib/actions.ts`, `src/client/components/ui/**` | an outcome is reported by the runner, never by hand ([styling §7](styling.md)) |
+| `duration-300`, `duration-[…]`, `ease-[…]`, `animate-[…]` | `src/client/` | `src/client/components/ui/**` | speeds and curves are named once in `styles.css` ([styling §7](styling.md)) |
 | `#shared/`, `src/shared` | `site/` | nowhere | shared things live by consumer (§5) |
 
 **A product adds a row when it adds a binding or a rule; a seed row it drops
@@ -778,6 +781,8 @@ const RULES = [
   { pattern: /["'`]\/app(\/|["'`])/, within: "src/client/", allowed: ["src/client/router.ts"], message: "hardcodes an app path — use config/routes.ts" },
   { pattern: /\bconsole\./, within: "src/worker/", allowed: ["src/worker/lib/log.ts"], message: "logs outside lib/log.ts" },
   { pattern: /\b(window|document)\.\w/, within: "src/worker/", allowed: [], message: "touches a DOM global in the Worker — a local named window or document is renamed, not allowed" },
+  { pattern: /from\s+["'](?:vue-)?sonner["']/, within: "src/client/", allowed: ["src/client/lib/actions.ts", "src/client/components/ui/"], message: "reports an outcome outside lib/actions.ts" },
+  { pattern: /\bduration-\[?\d|\b(?:ease|animate)-\[/, within: "src/client/", allowed: ["src/client/components/ui/"], message: "sets its own timing — use the speeds in styles.css" },
   { pattern: /#shared\/|src\/shared/, within: "site/", allowed: [], message: "the site imports src/shared" },
 ];
 

@@ -2,6 +2,31 @@
 
 One version number spans the document set (`standards/`, `guides/`).
 
+## 2.9 — 2026-12-22
+
+One addition: what a control says after it is pressed, and how things move. Until now
+styling §1 listed animation as not standardised and nothing said what a button does while
+the server works, so each product decided alone. Checked by code search against the two
+reference repos: the Vue one shares the outcome (`runAction` raises the success or error
+toast) but sets a `saving` flag by hand in 10 files, and the React one keeps a `busy`
+state by hand in 15. **Nothing is retroactive.** A repo conforming to 2.8 records what
+applies as a gap: actions that do not run through the shared runner, toasts raised outside
+it, and durations written into components.
+
+- **Every press is answered** (styling §7). A control that starts work a person waits for
+  shows that it was pressed, what it is doing, and whether it worked or why not. Data is
+  refreshed before a control says done, a failure keeps what was typed, and a working
+  control stays focusable.
+- **One runner owns those states** (styling §7; architecture §3, §13):
+  `src/client/lib/actions.ts`, the only file that imports the toast library.
+- **Two speeds and one curve, declared once** (styling §7). 140 ms answers a hand, 240 ms
+  brings something in or takes it away; a product may tune the values. Reduced motion stops
+  travel and keeps color and opacity, so a press is still answered.
+- **Two boundary rows and one test** (architecture §13) hold the toast import, the timing
+  and the runner's behavior.
+- Styling's *Deviations* section moves from §7 to §8. Nothing in this repo linked to it by
+  number.
+
 ## 2.8 — 2026-12-13
 
 Four corrections, raised by one product repo and checked against the others that pin the
