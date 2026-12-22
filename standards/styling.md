@@ -4,16 +4,18 @@ How every product declares its design tokens, wires dark mode, and grows its
 component primitives. One file is the seam: `styles/tokens.css` is read by
 the SPA and by `site/` ([architecture §5](architecture.md)), so this document fixes its
 shape once instead of letting each product invent its own token vocabulary. It also
-fixes how the SPA answers a press and how things move (§7).
+sets four rules for how the SPA answers a press and how things move (§7).
 
 ## 1. Scope
 
 - **In scope**: the token contract (the fixed set of CSS custom property
   names), dark mode wiring, `components.json` and how primitives are added,
-  self-hosted type, the icon library, and motion and feedback in the SPA.
+  self-hosted type, the icon library, and the rules for feedback and motion.
 - **Not standardised**: the actual palette values (every hex/oklch literal is
   per-brand), spacing beyond the single `--spacing` scale Tailwind reads, and
-  motion beyond §7: what a particular entrance looks like, and how `site/` moves.
+  motion's values: how fast, along which curve, how many speeds, and what a
+  particular entrance looks like. §7 fixes only that they are named once; the
+  [feedback and motion guide](../guides/feedback-and-motion.md) offers defaults.
 
 ## 2. The token contract
 
@@ -197,114 +199,49 @@ job.
 
 ## 7. Motion and feedback
 
-**Every press is answered, and nothing on screen changes without a small
-transition.** This section covers the SPA. `site/` paces its own motion, but the
-reduced-motion rule below applies to both.
-
-### 7.1 What a control says
+**This section sets four rules and no values.** How fast things move, along which
+curve, and what a working button looks like belong to each product, as its palette
+does (§2). The [feedback and motion guide](../guides/feedback-and-motion.md) offers
+defaults with code; a product takes them, tunes them or replaces them, and records a
+deviation only when it breaks one of the rules below. — *Why:* products had already
+chosen their own speeds, curves and reduced-motion behavior, for reasons they wrote
+down. What every product needs is that the choice is made once, and that no press goes
+unanswered.
 
 **A control that starts work a person waits for — a write, an upload, an export —
-goes through these states:**
+answers the press.** It gives when pressed, shows that it is working, then says it is
+done or why it failed:
 
-| State | What the person sees | Rule |
-|---|---|---|
-| Pressed | the control gives | at once, from CSS, before any request |
-| Working | a spinner, and words for what is happening ("Saving…") | a second press does nothing; the control keeps its width |
-| Done | a tick or a success toast, beside data that is already new | what the write changed is refreshed *before* the control says done |
-| Failed | the reason, in their language | what they typed is still there, and pressing again retries |
+- a second press while it works does nothing;
+- it says done only once what the write changed is on screen;
+- a failure gives the reason from `errorMessage` ([conventions §7](conventions.md)),
+  keeps what was typed, and pressing again retries.
 
-— *Why:* a button that shows nothing while the server thinks gets pressed again,
-and a "Saved" beside the old number reads as a failure. A control whose effect is
-on screen immediately, such as one that opens a dialog or switches a tab, has already
-answered; it needs only the pressed state.
+— *Why:* a button that shows nothing while the server works gets pressed again, and a
+"Saved" beside the old number reads as a failure. A control whose effect is on screen
+at once, such as one that opens a dialog or switches a tab, has already answered.
 
-- **A failure's words come from `errorMessage`**
-  ([conventions §7](conventions.md)). The `traceId` is shown only when the fault is
-  the server's (a `5xx` code, grouped inside `api.ts`). — *Why:* a reference number
-  under "that name is taken" sends people to support for something they can fix.
-- **A working control is `aria-busy="true"` and `aria-disabled="true"`, not
-  `disabled`.** — *Why:* disabling the focused button drops keyboard focus to the
-  top of the page in the middle of the action.
-- **A switch moves at once, and moves back if the write is refused.**
-- **A form stays open until its write has succeeded.** A missing field is marked
-  where it is, and nothing is sent.
-- **An action that cannot be undone asks first and says what will happen;** the
-  dialog stays open while it works.
-- **A first load shows the shape of what is coming. A reload dims what is already
-  there and never blanks it.**
+**One place in the code owns those states, and it is the only place that raises a
+toast.** The product names it in its boundary row
+([architecture §13](architecture.md)); the guide's default is
+`src/client/lib/actions.ts`. A notice nobody pressed for, such as a screen going
+offline, is a function that place exports. — *Why:* where each caller keeps its own
+`saving` flag, the one that forgets is the silent button. Owned in one place, a new
+button gets every state by construction, and a toast raised anywhere else is an
+outcome that skipped it.
 
-### 7.2 One runner
+**Speeds and curves are named once, in one stylesheet, and components use the
+names.** How many there are and what they are set to is the product's choice. A
+duration, curve or keyframe written into a component trips a row in the boundary table
+([architecture §13](architecture.md)). — *Why:* a screen feels like one object when its
+parts move alike, and a duration typed into a component is a value nobody finds again.
 
-**Every such action runs through `src/client/lib/actions.ts`, which owns the
-states.** It exports `useAction`, a hook or composable in the framework's own
-idiom, and controls take its `phase`:
-
-```ts
-// src/client/lib/actions.ts — the contract; the body is the framework's
-export type Phase = "idle" | "working" | "done" | "failed";
-
-export interface Action<A extends unknown[]> {
-  phase: Phase;                        // a Ref in Vue; "done" and "failed" fall back to "idle" after ~1.5 s
-  error: unknown;                      // the last failure, for a form to mark its fields
-  run(...args: A): Promise<boolean>;   // true once it worked; ignored while already working
-}
-```
-
-— *Why:* the outcome is usually shared already and the wait is not: each caller
-declares its own `saving` flag, and the one that forgets is the silent button.
-Owned here, a new button gets all four states by construction.
-
-**`actions.ts` is the only file that imports the toast library.** A notice nobody
-pressed for, such as a screen dropping offline, is a function it exports. — *Why:* a
-toast raised by hand in a component is an outcome that skipped the runner. As an
-import it is also a row in the boundary table
-([architecture §13](architecture.md)).
-
-### 7.3 How things move
-
-**Two speeds and one curve, declared once in `src/client/styles.css`.** *Fast*
-answers a hand: a press, a hover, a color. *Base* brings something in or takes it
-away: a dialog, a page, a row changing place. The values are a default a product may
-tune; there is no third speed. A looping spinner, a chart drawing itself and the mark
-an outcome leaves may pace themselves, as named animations in the same file.
-— *Why:* a screen feels like one object when its parts move alike, and a duration
-typed into a component is a value nobody finds again.
-
-```css
-/* src/client/styles.css — after the tokens import */
-@theme {
-  --default-transition-duration: 140ms;   /* fast: what every transition-* class uses */
-  --transition-duration-base: 240ms;      /* base: `duration-base` */
-  --ease-standard: cubic-bezier(0.2, 0.7, 0.3, 1);
-  --default-transition-timing-function: var(--ease-standard);
-  --animate-enter: enter 240ms var(--ease-standard) both;
-
-  @keyframes enter { from { opacity: 0; translate: 0 6px; } }
-}
-
-@layer base {
-  :where(button, [role="button"], [role="tab"], [role="menuitem"]) { transition: scale 140ms var(--ease-standard); }
-  :where(button, [role="button"], [role="tab"], [role="menuitem"]):active:not(:disabled) { scale: 0.97; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after {
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    transition-property: color, background-color, border-color, opacity !important;
-  }
-  .animate-spin { animation-duration: 1.4s !important; animation-iteration-count: infinite !important; }
-}
-```
-
-- **Subtle is the ceiling as well as the floor.** Things fade, or travel a few
-  pixels; nothing bounces, and nobody waits for an animation before they can act.
-- **Under `prefers-reduced-motion`, nothing travels or loops except the spinner,
-  while color and opacity still change.** — *Why:* switching every transition off
-  takes the feedback away from the people who asked only for less movement.
-
-These are in the app's stylesheet, not `tokens.css`: they are not part of §2's
-contract, and `site/` does not inherit them. It carries its own reduced-motion block.
+**Reduced motion is honored once, in that stylesheet, so a component that uses the
+names needs nothing of its own.** Under `prefers-reduced-motion` nothing travels or
+loops except a spinner, which keeps turning. Motion driven from script, such as a
+smooth scroll, checks the media query itself, and `site/` honors it in its own
+stylesheet. — *Why:* a guard each component has to remember is one that some component
+forgets, and a spinner that stops looks like a hang.
 
 ## 8. Deviations
 

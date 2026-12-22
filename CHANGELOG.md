@@ -4,28 +4,35 @@ One version number spans the document set (`standards/`, `guides/`).
 
 ## 2.9 — 2026-12-22
 
-One addition: what a control says after it is pressed, and how things move. Until now
-styling §1 listed animation as not standardised and nothing said what a button does while
-the server works, so each product decided alone. Checked by code search against the two
-reference repos: the Vue one shares the outcome (`runAction` raises the success or error
-toast) but sets a `saving` flag by hand in 10 files, and the React one keeps a `busy`
-state by hand in 15. **Nothing is retroactive.** A repo conforming to 2.8 records what
-applies as a gap: actions that do not run through the shared runner, toasts raised outside
-it, and durations written into components.
+Four rules for how a control answers a press and how things move, with their values as
+defaults in a new guide. Until now styling §1 listed animation as not standardised and
+nothing said what a button does while the server works. Checked against the five adopter
+repos: two keep a `saving` or `busy` flag by hand on each button, so a button that forgets
+it says nothing while it waits; and two had already chosen their own speeds, curves and
+reduced-motion behavior, for reasons they wrote down. So the rules fix what every product
+needs and leave the values to each product, as §2 fixes the token names and leaves the
+palette. **Nothing is retroactive.** A repo conforming to 2.8 records what applies as a
+gap: actions whose wait is kept by hand, toasts raised outside the one place that owns
+them, and durations written into components.
 
-- **Every press is answered** (styling §7). A control that starts work a person waits for
-  shows that it was pressed, what it is doing, and whether it worked or why not. Data is
-  refreshed before a control says done, a failure keeps what was typed, and a working
-  control stays focusable.
-- **One runner owns those states** (styling §7; architecture §3, §13):
-  `src/client/lib/actions.ts`, the only file that imports the toast library.
-- **Two speeds and one curve, declared once** (styling §7). 140 ms answers a hand, 240 ms
-  brings something in or takes it away; a product may tune the values. Reduced motion stops
-  travel and keeps color and opacity, so a press is still answered.
-- **Two boundary rows and one test** (architecture §13) hold the toast import, the timing
-  and the runner's behavior.
-- Styling's *Deviations* section moves from §7 to §8. Nothing in this repo linked to it by
-  number.
+- **Four rules and no values** (styling §1, §7). A control that starts work a person waits
+  for answers the press: it gives, shows it is working, then says done or why not. A
+  second press does nothing, done waits until the change is on screen, and a failure
+  keeps what was typed. One place owns those states and raises every toast. Speeds and
+  curves are named once, in one stylesheet. Reduced motion is honored there, once, and a
+  spinner keeps turning.
+- **Defaults in a new guide**
+  ([feedback and motion](guides/feedback-and-motion.md), added to `MANIFEST`): the runner
+  `useAction`, which returns the action's result and awaits a refresh before it says done;
+  two speeds and one curve (140 ms and 240 ms); reduced motion that keeps color and
+  opacity changes; `aria-disabled` rather than `disabled` on a working control; and a
+  reference number only for the server's own faults, through a new `isServerFault` in
+  `api.ts`. A product takes, tunes or replaces them without recording a deviation.
+- **Two boundary rows and one test** (architecture §3, §13) hold the toast import, the
+  timing classes and the runner's behavior. The product names its runner and toast module
+  in its row.
+- Styling's *Deviations* section moves from §7 to §8. Nothing in this repo or the adopter
+  repos linked to it by number.
 
 ## 2.8 — 2026-12-13
 

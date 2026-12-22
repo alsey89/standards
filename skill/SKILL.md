@@ -21,9 +21,10 @@ snippet in the upstream README, as a reviewable commit.
 | Where does this file go? How does one Worker serve three surfaces? What does the build do? | `docs/product-standard/standards/architecture.md` |
 | URL and route names, `config/routes.ts`, the API response and error contract, pagination, i18n, naming | `docs/product-standard/standards/conventions.md` |
 | Sessions and API keys, passwords and OAuth, tenant scoping, env and secrets, rate limits, testing, CI, deploy | `docs/product-standard/standards/ops.md` |
-| Design tokens, dark mode, component conventions, fonts, icons, motion and button feedback | `docs/product-standard/standards/styling.md` |
+| Design tokens, dark mode, component conventions, fonts, icons, the rules for motion and button feedback | `docs/product-standard/standards/styling.md` |
 | Starting a new product from nothing | `docs/product-standard/guides/bootstrap.md` |
 | Wiring tenant isolation through the `db/` chokepoint | `docs/product-standard/guides/tenant-scoping.md` |
+| Building a button's working and failed states, the action runner, motion speeds and reduced motion | `docs/product-standard/guides/feedback-and-motion.md` |
 
 Read the relevant document in full before proposing a structure. In `architecture.md`,
 §2 (repo layout) and §5 (the shared boundaries) answer most questions. The standard is
