@@ -3,16 +3,19 @@
 How every product declares its design tokens, wires dark mode, and grows its
 component primitives. One file is the seam: `styles/tokens.css` is read by
 the SPA and by `site/` ([architecture §5](architecture.md)), so this document fixes its
-shape once instead of letting each product invent its own token vocabulary.
+shape once instead of letting each product invent its own token vocabulary. It also
+sets four rules for how the SPA answers a press and how things move (§7).
 
 ## 1. Scope
 
 - **In scope**: the token contract (the fixed set of CSS custom property
   names), dark mode wiring, `components.json` and how primitives are added,
-  self-hosted type, and the icon library.
+  self-hosted type, the icon library, and the rules for feedback and motion.
 - **Not standardised**: the actual palette values (every hex/oklch literal is
   per-brand), spacing beyond the single `--spacing` scale Tailwind reads, and
-  animation (durations, easing, which components animate).
+  motion's values: how fast, along which curve, how many speeds, and what a
+  particular entrance looks like. §7 fixes only that they are named once; the
+  [feedback and motion guide](../guides/feedback-and-motion.md) offers defaults.
 
 ## 2. The token contract
 
@@ -194,7 +197,53 @@ shadcn generator wires into every primitive by default (§4); a second icon
 set means two visual weights and two bundle-size line items for the same
 job.
 
-## 7. Deviations
+## 7. Motion and feedback
+
+**This section sets four rules and no values.** How fast things move, along which
+curve, and what a working button looks like belong to each product, as its palette
+does (§2). The [feedback and motion guide](../guides/feedback-and-motion.md) offers
+defaults with code; a product takes them, tunes them or replaces them, and records a
+deviation only when it breaks one of the rules below. — *Why:* products had already
+chosen their own speeds, curves and reduced-motion behavior, for reasons they wrote
+down. What every product needs is that the choice is made once, and that no press goes
+unanswered.
+
+**A control that starts work a person waits for — a write, an upload, an export —
+answers the press.** It gives when pressed, shows that it is working, then says it is
+done or why it failed:
+
+- a second press while it works does nothing;
+- it says done only once what the write changed is on screen;
+- a failure gives the reason from `errorMessage` ([conventions §7](conventions.md)),
+  keeps what was typed, and pressing again retries.
+
+— *Why:* a button that shows nothing while the server works gets pressed again, and a
+"Saved" beside the old number reads as a failure. A control whose effect is on screen
+at once, such as one that opens a dialog or switches a tab, has already answered.
+
+**One place in the code owns those states, and it is the only place that raises a
+toast.** The product names it in its boundary row
+([architecture §13](architecture.md)); the guide's default is
+`src/client/lib/actions.ts`. A notice nobody pressed for, such as a screen going
+offline, is a function that place exports. — *Why:* where each caller keeps its own
+`saving` flag, the one that forgets is the silent button. Owned in one place, a new
+button gets every state by construction, and a toast raised anywhere else is an
+outcome that skipped it.
+
+**Speeds and curves are named once, in one stylesheet, and components use the
+names.** How many there are and what they are set to is the product's choice. A
+duration, curve or keyframe written into a component trips a row in the boundary table
+([architecture §13](architecture.md)). — *Why:* a screen feels like one object when its
+parts move alike, and a duration typed into a component is a value nobody finds again.
+
+**Reduced motion is honored once, in that stylesheet, so a component that uses the
+names needs nothing of its own.** Under `prefers-reduced-motion` nothing travels or
+loops except a spinner, which keeps turning. Motion driven from script, such as a
+smooth scroll, checks the media query itself, and `site/` honors it in its own
+stylesheet. — *Why:* a guard each component has to remember is one that some component
+forgets, and a spinner that stops looks like a hang.
+
+## 8. Deviations
 
 **A deviation is legitimate when it is recorded.** A repo records each
 deviation from this document in its README (what, why, and whether it is

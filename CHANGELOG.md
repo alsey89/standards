@@ -2,6 +2,38 @@
 
 One version number spans the document set (`standards/`, `guides/`).
 
+## 2.9 — 2026-12-22
+
+Four rules for how a control answers a press and how things move, with their values as
+defaults in a new guide. Until now styling §1 listed animation as not standardised and
+nothing said what a button does while the server works. Checked against the five adopter
+repos: two keep a `saving` or `busy` flag by hand on each button, so a button that forgets
+it says nothing while it waits; and two had already chosen their own speeds, curves and
+reduced-motion behavior, for reasons they wrote down. So the rules fix what every product
+needs and leave the values to each product, as §2 fixes the token names and leaves the
+palette. **Nothing is retroactive.** A repo conforming to 2.8 records what applies as a
+gap: actions whose wait is kept by hand, toasts raised outside the one place that owns
+them, and durations written into components.
+
+- **Four rules and no values** (styling §1, §7). A control that starts work a person waits
+  for answers the press: it gives, shows it is working, then says done or why not. A
+  second press does nothing, done waits until the change is on screen, and a failure
+  keeps what was typed. One place owns those states and raises every toast. Speeds and
+  curves are named once, in one stylesheet. Reduced motion is honored there, once, and a
+  spinner keeps turning.
+- **Defaults in a new guide**
+  ([feedback and motion](guides/feedback-and-motion.md), added to `MANIFEST`): the runner
+  `useAction`, which returns the action's result and awaits a refresh before it says done;
+  two speeds and one curve (140 ms and 240 ms); reduced motion that keeps color and
+  opacity changes; `aria-disabled` rather than `disabled` on a working control; and a
+  reference number only for the server's own faults, through a new `isServerFault` in
+  `api.ts`. A product takes, tunes or replaces them without recording a deviation.
+- **Two boundary rows and one test** (architecture §3, §13) hold the toast import, the
+  timing classes and the runner's behavior. The product names its runner and toast module
+  in its row.
+- Styling's *Deviations* section moves from §7 to §8. Nothing in this repo or the adopter
+  repos linked to it by number.
+
 ## 2.8 — 2026-12-13
 
 Four corrections, raised by one product repo and checked against the others that pin the
