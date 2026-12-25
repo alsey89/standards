@@ -5,7 +5,7 @@ one deploy, one domain — serving three surfaces**: the SPA, the Worker (the
 JSON API), and the site. The three share a typed product config, one set of
 design tokens, and an internal app contract.
 
-**Standard version: 2.9** — changelog in [CHANGELOG.md](../CHANGELOG.md).
+**Standard version: 2.10** — changelog in [CHANGELOG.md](../CHANGELOG.md).
 
 This document is **normative**: it fixes the stack, the top-level layout, how
 the three surfaces share code, and how one Worker serves and builds them.
@@ -82,7 +82,7 @@ by [styling.md](styling.md).
 │   │   └── lib/              #     cn() and small helpers
 │   ├── worker/               #   Cloudflare Worker (API + serving)
 │   │   ├── index.ts          #     entry: routes, catch-all, onError, cron
-│   │   ├── env.ts            #     the hand-declared secret list (§12)
+│   │   ├── env.ts            #     assertSecrets, one check per secret (§12)
 │   │   ├── routes/           #     HTTP — one Hono sub-app per area
 │   │   ├── services/         #     business logic — plain functions
 │   │   ├── db/               #     schema/, scope.ts, global.ts, client.ts
@@ -222,7 +222,7 @@ fallback. Hono for routing; plain functions for logic.
 src/worker/
 ├── index.ts                  # entry: composes routes, asset fallback,
 │                             #   onError, scheduled() cron, DO re-exports
-├── env.ts                    # the hand-declared secret list (§12)
+├── env.ts                    # assertSecrets, one check per secret (§12)
 ├── realtime.ts               # Durable Object class (e.g. a per-tenant hub)
 ├── routes/                   # HTTP layer — one Hono sub-app per area
 │   ├── public.ts             #   guest API
@@ -307,12 +307,12 @@ route-table test walks it, §11), and re-exports Durable Object classes.
   SQL in services until queries crowd out logic); workspace-scoped is the
   default on this stack.
 - **`Env` is generated, never hand-maintained.** `wrangler types` emits
-  `worker-configuration.d.ts` from `wrangler.jsonc` + `.dev.vars`, run first
-  by `npm run check` (§8). Nothing reads an untyped `env.SOMETHING`; the
-  secrets the product needs are hand-declared in `src/worker/env.ts` and
-  nowhere else (§12). — *Why:* a hand-written `Env` interface is a copy of
-  `wrangler.jsonc` that nothing forces forward, so it goes stale on the first
-  binding somebody adds without touching it.
+  `worker-configuration.d.ts` from `wrangler.jsonc`, run first by
+  `npm run check` (§8). Nothing reads an untyped `env.SOMETHING`; the
+  secrets the product needs are named in that file's `secrets.required`,
+  which is what types them (§12). — *Why:* a hand-written `Env` interface is a
+  copy of `wrangler.jsonc` that nothing forces forward, so it goes stale on the
+  first binding somebody adds without touching it.
 
 > Behavioral conventions — error mapping, guards, session shape, what a test
 > must cover — are fixed by [conventions.md](conventions.md) and
@@ -519,7 +519,7 @@ npm run build
 |---|---|
 | `dev` | the app — Vite + Worker via `@cloudflare/vite-plugin` |
 | `build` | the three steps above, in order |
-| `deploy:production` | `CLOUDFLARE_ENV=production build && wrangler deploy --env production` — never migrates ([ops §9](ops.md)) |
+| `deploy:production` | `db:verify:production`, then `CLOUDFLARE_ENV=production build && wrangler deploy --env production` — never migrates ([ops §9](ops.md)) |
 | `check` | `wrangler types`, then typecheck, format check, the floating-promise rule, and the boundary scripts |
 | `typecheck` | every tsconfig — client, worker, site |
 | `test` | vitest across the `test/` tiers |
@@ -527,23 +527,24 @@ npm run build
 | `db:generate` | `drizzle-kit generate --name <snake_name>` |
 | `db:migrate:local` | `wrangler d1 migrations apply <db> --local` |
 | `db:migrate:production` | the same, `--remote --env production` |
+| `db:verify:production` | fails unless every file in `migrations/` is applied to production ([ops §9](ops.md)) |
 | `seed:local` | apply `seed.sql` to the local D1 |
 | `verify:serving` | the §7 status assertions against a running preview |
 
 — *Why:* CI, the guides, and every agent call these by name; a repo that spells
 one of them `migrate:remote` costs all three a lookup and gets skipped in CI.
 Extra scripts are free (`dev:site` for Astro alone, `preview` for the merged
-build); what is fixed is that these twelve names mean these twelve things.
+build); what is fixed is that these thirteen names mean these thirteen things.
 
 **A script that could sensibly exist for more than one environment names the
 one it targets — always, including the local one. A script with only one
 possible target carries no suffix.** So `dev`, `build`, `check`, `typecheck`,
-`test` and `verify:serving` stay bare, and every deploy, migrate and seed is
-suffixed: there is no bare `deploy`, no bare `db:migrate`, no bare `seed`. A
-product that grows a staging environment adds `deploy:staging` and
-`db:migrate:staging` beside the production ones ([ops §9](ops.md)); nothing
-already written changes meaning. — *Why:* across a portfolio the same bare name
-drifts to opposite meanings — `db:migrate` applying to a laptop in one repo and
+`test` and `verify:serving` stay bare, and every deploy, migrate, migration
+check and seed is suffixed: there is no bare `deploy`, no bare `db:migrate`, no
+bare `db:verify`, no bare `seed`. A product that grows a staging environment adds
+`deploy:staging`, `db:migrate:staging` and `db:verify:staging` beside the
+production ones ([ops §9](ops.md)); nothing already written changes meaning. —
+*Why:* across a portfolio the same bare name drifts to opposite meanings — `db:migrate` applying to a laptop in one repo and
 to production in another — so the command a person or an agent is most likely to
 run from memory becomes the one whose blast radius they cannot predict. Suffix
 everything that has a choice and there is no default left to get wrong; reaching
@@ -579,7 +580,7 @@ to tell apart.
 
 | File | Owns |
 |------|------|
-| `wrangler.jsonc` | Worker name and **bindings** per environment — the top level local, production and staging under `env` ([ops §9](ops.md)) — compat date, asset config (`assets.directory`, `run_worker_first`, no `not_found_handling`), custom domains in `routes`, `observability`, non-secret `vars`. |
+| `wrangler.jsonc` | Worker name and **bindings** per environment — the top level local, production and staging under `env` ([ops §9](ops.md)) — compat date, asset config (`assets.directory`, `run_worker_first`, no `not_found_handling`), custom domains in `routes`, `observability`, non-secret `vars`, the names of required secrets ([ops §6](ops.md)). |
 | `vite.config.ts` | SPA build + Worker bundling, the `app.html` input rename, bundle-time aliases (`@/*` → `src/client`, `#config` → `config/`). |
 | `tsconfig.json` | **Client** project: DOM libs, `jsx`, `@/*`, the `#*` imports; includes `src/client`, `src/shared`, `config`. |
 | `tsconfig.worker.json` | **Worker** project: generated runtime types, no DOM, the `#*` imports; includes `src/worker`, `src/shared`, `config`. |
@@ -641,6 +642,15 @@ flag; `assets.directory` is `./dist/client`; custom domains live in
 missing runtime API at the first deploy, an empty asset root, a domain that
 only one environment knows about, or an incident with no logs.
 
+**`@cloudflare/vite-plugin` is pinned to `^1`, and `wrangler` is 4.77 or later.**
+— *Why:* version 2 of the plugin is what a plain `npm install` now fetches, and it
+is a different toolchain rather than an upgrade: it does not read `wrangler.jsonc`,
+wrangler cannot deploy what it builds, and its build selects `production` when no
+mode is named, which is the default [ops §9](ops.md) exists to forbid. Moving to it
+is a new version of this standard, not a dependency bump in one repo. Wrangler 4.77
+is the first release that enforces `secrets.required` ([ops §6](ops.md)); an older
+one deploys without the check.
+
 ---
 
 ## 10. Auth, sessions, and tenant isolation
@@ -678,9 +688,9 @@ held by `satisfies` under typecheck ([conventions §4](conventions.md)).
 
 ## 12. Environment, secrets, and validation
 
-The rules live in [ops §6](ops.md): generated `Env`, the hand-declared secret list in
-`src/worker/env.ts`, the committed `.dev.vars.example`, and the boot-time
-checks. The structural split stands: public constants in `config/` (§5),
+The rules live in [ops §6](ops.md): generated `Env`, the required-secret list in
+`wrangler.jsonc`, the boot-time checks in `src/worker/env.ts`, and the committed
+`.dev.vars.example`. The structural split stands: public constants in `config/` (§5),
 per-environment values in `wrangler.jsonc` `vars`, secrets via
 `wrangler secret put` / `.dev.vars` (§9). One hard rule survives verbatim:
 **never put a secret in `vars`** — a plaintext `var` overwrites the real secret
@@ -704,6 +714,8 @@ with `""` on the next deploy.
   the scoped accessor injected by their route family's middleware; its tenant
   key comes from a verified credential (§4, §10).
 - `Env` comes from `wrangler types`, never a hand-maintained interface.
+- A deploy refuses an environment that lacks a required secret or a migration
+  ([ops §6, §9](ops.md)).
 - `api.ts` is the sole client↔API boundary, and the only reader of an error's
   `httpStatus` ([conventions §4](conventions.md)).
 - Every `/api/v1` route declares who may call it ([ops §2](ops.md)).
@@ -724,6 +736,8 @@ with `""` on the next deploy.
 | Every API route declares who may call it | `test/worker/routes.test.ts` walks the Hono route table — against `GUARDS` or the authorization map ([ops §8](ops.md)); the map also refuses an undeclared route at runtime |
 | Every locale mirrors the error registry | `satisfies` in each dictionary, under `typecheck`; `test/client/errors.test.ts` holds the strings ([conventions §4](conventions.md)) |
 | `run_worker_first` agrees with `config/routes.ts` | a test compares the derived list with `wrangler.jsonc` (§7) |
+| Every named environment requires the same secrets, all of them listed at the top level too | a test in `test/shared/` compares the `secrets.required` lists in `wrangler.jsonc` ([ops §6](ops.md)) |
+| No deploy runs ahead of its migrations | `db:verify:<env>`, the first step of `deploy:<env>` ([ops §9](ops.md)) |
 | Formatting | the format check in `check` — one formatter, defaults, no argument |
 | A Worker promise is awaited or handed to `ctx.waitUntil` | `no-floating-promises`, type-aware, over `src/worker/` in `check` ([ops §9](ops.md)) |
 | A press is answered: working, done, failed | a test in `test/client/` holds the product's action runner — a second press ignored, done only after the refresh, a failure leaves it ready to retry ([styling §7](styling.md)) |

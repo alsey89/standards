@@ -11,10 +11,13 @@ hand-assembled checklist, and the invariants in
 1. **Root scaffold:** `package.json` (the `site` workspace + the canonical
    scripts — `dev`, `build`, `deploy:production`, `check`, `typecheck`, `test`,
    `test:e2e`, `db:generate`, `db:migrate:local`, `db:migrate:production`,
-   `seed:local`, `verify:serving`; a new product declares `env.production` and no
-   staging block or scripts, [ops §9](../standards/ops.md)),
+   `db:verify:production`, `seed:local`, `verify:serving`; a new product declares
+   `env.production` and no staging block or scripts, [ops §9](../standards/ops.md)),
    `vite.config.ts`, `wrangler.jsonc`, both tsconfigs,
-   `app.html`, `scripts/merge-site.mjs`.
+   `app.html`, `scripts/merge-site.mjs`, `scripts/verify-migrations.mjs`
+   ([ops §9](../standards/ops.md)). Install the Vite plugin as
+   `@cloudflare/vite-plugin@^1`: a plain install fetches version 2, which does not
+   read `wrangler.jsonc` ([architecture §9](../standards/architecture.md)).
 2. **Cross-surface boundaries:** top-level `config/` (`brand.ts`, `routes.ts`
    — pure typed data exporting at least `APP_BASE`, `APP_PATHS`, `PUBLIC_PREFIXES`,
    `API_BASE`, `isAppPath()`, `fillPath()` —
@@ -96,3 +99,23 @@ Finish with the full gate — the same order CI runs:
 ```sh
 npm run check && npm test && npm run build && npm run verify:serving
 ```
+
+## The first deploy
+
+A deploy refuses to run without its secrets and its migrations
+([ops §6, §9](../standards/ops.md)), and a new product has neither. So the first one goes
+in this order:
+
+1. Create the D1 database and put its id under `env.production`.
+2. Apply the migrations: `npm run db:migrate:production`.
+3. Write every name in `env.production`'s `secrets.required` to `secrets.production.env`,
+   one `NAME=value` per line. `secrets.*` is already gitignored
+   ([ops §6](../standards/ops.md)).
+4. Deploy with that file, then delete it:
+
+```sh
+npm run deploy:production -- --secrets-file secrets.production.env
+```
+
+Every later deploy is `npm run deploy:production` alone, and a changed secret is
+`wrangler secret put <NAME> --env production`.
