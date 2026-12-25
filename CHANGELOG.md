@@ -2,6 +2,33 @@
 
 One version number spans the document set (`standards/`, `guides/`).
 
+## 2.10 — 2026-12-25
+
+A deploy now refuses to run when the environment it targets lacks a secret or a migration.
+Until now both were left to memory: a missing secret surfaced as a boot error in
+production, and a forgotten migration as failing requests. The version also pins the Vite
+plugin, whose new major version does not work with this stack. **Nothing is retroactive.**
+A repo conforming to 2.9 records what applies as a gap: no `secrets.required` lists, no
+`db:verify:<env>`, or a Vite plugin already on version 2.
+
+- **Required secrets are named in `wrangler.jsonc`** (ops §6; architecture §4, §12, §13),
+  under `secrets.required`, at the top level and in every named environment. Wrangler
+  refuses the deploy when one is missing. An optional secret is listed at the top level
+  only, which types it as optional and blocks nothing. The list moves out of
+  `src/worker/env.ts`; `assertSecrets` stays, because wrangler checks that a secret exists
+  and not that it is well-formed.
+- **`db:verify:<env>` is the first step of `deploy:<env>`** (ops §9; architecture §8, §13),
+  a thirteenth canonical script. It fails when a file in `migrations/` is not applied to
+  that environment, or when it cannot tell. Deploys still never migrate. Two rules follow:
+  the deploy credential can read D1, and a destructive migration is committed only after
+  the code that stopped needing the old shape is deployed.
+- **`@cloudflare/vite-plugin` is pinned to `^1`, and `wrangler` is 4.77 or later**
+  (architecture §9). Version 2 of the plugin reads `cloudflare.config.ts` instead of
+  `wrangler.jsonc`, deploys through a different CLI, and builds for production by default.
+  Moving to it will be a version of its own.
+- **The bootstrap guide gains the first deploy** ([guide](guides/bootstrap.md)), which
+  supplies its secrets with `--secrets-file` because the Worker does not exist yet.
+
 ## 2.9 — 2026-12-22
 
 Four rules for how a control answers a press and how things move, with their values as
